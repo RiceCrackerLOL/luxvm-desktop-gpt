@@ -2406,14 +2406,6 @@ export default function App() {
                   onChange={(e) => setModels({ ...models, codex: e.target.value })}
                 />
               </div>
-              <div>
-                <label style={styles.label}>Image Studio Model</label>
-                <input
-                  style={styles.input}
-                  value={models.image}
-                  onChange={(e) => setModels({ ...models, image: e.target.value })}
-                />
-              </div>
             </div>
 
             <div style={{ ...styles.fieldRow, marginTop: '12px' }}>
