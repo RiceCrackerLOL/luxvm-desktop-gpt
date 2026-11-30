@@ -1546,7 +1546,7 @@ export default function App() {
         if (!huggingFaceSpaceUrl.trim()) throw new Error('Add your Hugging Face Space URL in Settings first.')
         if (!huggingFaceToken.trim()) throw new Error('Add your Hugging Face access token in Settings first.')
         if (referenceImage) throw new Error('This FLUX ZeroGPU model currently supports text-to-image only. Remove the reference image to continue.')
-        const spaceBase = huggingFaceSpaceUrl.trim().replace(/\\/$/, '')
+        const spaceBase = huggingFaceSpaceUrl.trim().replace(/\/$/, '')
         const authHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${huggingFaceToken.trim()}` }
         const queued = await fetch(`${spaceBase}/gradio_api/call/generate`, {
           method: 'POST',
@@ -1562,7 +1562,7 @@ export default function App() {
         })
         const eventText = await completed.text()
         if (!completed.ok) throw new Error(`Hugging Face result request failed (${completed.status}): ${eventText.slice(0, 500)}`)
-        const dataLines = eventText.split('\\n').filter((line) => line.startsWith('data:'))
+        const dataLines = eventText.split('\n').filter((line) => line.startsWith('data:'))
         const completeLine = dataLines[dataLines.length - 1]
         if (!completeLine) throw new Error('Hugging Face returned no image result.')
         const resultData = JSON.parse(completeLine.slice(5).trim())
