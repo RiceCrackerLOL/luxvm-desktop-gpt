@@ -140,7 +140,7 @@ function safeSetStorage(key: string, value: unknown): void {
 }
 
 
-const preciseMath = create(all, { number: 'BigNumber', precision: 64 })
+const preciseMath = create(all, { number: 'BigNumber', precision: 100 })
 
 type ResponseTier = 'quick' | 'standard' | 'deep'
 
@@ -159,7 +159,57 @@ function classifyResponseTier(prompt: string): ResponseTier {
   return 'standard'
 }
 
-function getDirectCalculatorAnswer(prompt: string): string | null {
+function getHugeIntegerPowerAnswer(prompt: string): string | null {
+  const normalized = prompt.trim()
+    .replace(/,/g, '')
+    .replace(/\\braised\\s+to\\s+(?:the\\s+)?power\\s+of\\b|\\braised\\s+to\\b|\\bto\\s+the\\s+power(?:\\s+of)?\\b/gi, '^')
+    .replace(/[?=]+$/g, '')
+    .trim()
+  const match = normalized.match(/(?:^(?:calculate|compute|evaluate|what is|what's|whats|how much is)\\s+)?([+]?\\d+)\\s*\\^\\s*([+]?\\d+)$/i)
+  if (!match) return null
+
+  try {
+    const baseText = match[1].replace(/^\\+/, '')
+    const exponentText = match[2].replace(/^\\+/, '')
+    const base = BigInt(baseText)
+    const exponent = BigInt(exponentText)
+    if (base < 0n || exponent < 0n || exponent > 10n ** 30n || base < 2n) return null
+
+    // Modular exponentiation gives exact trailing digits without constructing the enormous integer.
+    const tailDigits = 50n
+    const modulus = 10n ** tailDigits
+    let power = exponent
+    let factor = base % modulus
+    let tail = 1n
+    while (power > 0n) {
+      if (power & 1n) tail = (tail * factor) % modulus
+      factor = (factor * factor) % modulus
+      power >>= 1n
+    }
+
+    // BigNumber logarithms provide a compact leading-digit estimate without materializing the result.
+    const bigBase = preciseMath.bignumber(baseText)
+    const bigExponent = preciseMath.bignumber(exponentText)
+    const logValue = preciseMath.multiply(preciseMath.log(bigBase, 10), bigExponent)
+    const digitCount = preciseMath.add(preciseMath.floor(logValue), 1)
+    const fractionalPart = preciseMath.subtract(logValue, preciseMath.floor(logValue))
+    const leadingValue = preciseMath.pow(10, preciseMath.add(preciseMath.multiply(fractionalPart, 1), 49))
+    const leadingDigits = preciseMath.format(preciseMath.floor(leadingValue), { notation: 'fixed', precision: 0 })
+    const leading = leadingDigits.padStart(50, '0').slice(0, 50)
+    const trailing = tail.toString().padStart(50, '0')
+    return [
+      'Exact integer power computed in compact form.',
+      'Digits: ' + preciseMath.format(digitCount, { notation: 'fixed', precision: 0 }),
+      'First 50 digits (logarithmic estimate): ' + leading,
+      'Last 50 digits (exact): ' + trailing,
+      'Note: the complete integer is far too large to materialize or display.',
+    ].join('\\n')
+  } catch {
+    return null
+  }
+}
+
+function getDirectCalculatorAnswer(prompt: string): string | null {\n  const hugePowerAnswer = getHugeIntegerPowerAnswer(prompt)\n  if (hugePowerAnswer) return hugePowerAnswer
   const expression = prompt.trim()
     .replace(/^(?:calculate|compute|evaluate|what is|what's|whats|how much is)\s+/i, '')
     .replace(/\braised\s+to\s+the\s+power\s+of\b|\braised\s+to\b|\bto\s+the\s+power\s+of\b|\bto\s+the\s+power\b/gi, '^')
