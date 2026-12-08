@@ -140,7 +140,7 @@ function safeSetStorage(key: string, value: unknown): void {
 }
 
 
-const preciseMath = create(all, { number: 'BigNumber', precision: 64 })
+const preciseMath = create(all, { number: 'BigNumber', precision: 100 })
 
 type ResponseTier = 'quick' | 'standard' | 'deep'
 
