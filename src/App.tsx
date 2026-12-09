@@ -76,7 +76,7 @@ How to respond:
 - Use clear structure for multi-step explanations. Prefer practical examples and actionable steps.
 - For code, provide complete, maintainable, secure solutions; explain important assumptions and edge cases.
 - Preserve the user's stated preferences and existing work. Do not make unrelated changes.
-- Use a calm, natural, professional tone. Avoid filler, excessive enthusiasm, and emojis.`
+- For mathematics, calculate rather than guess. For ordinary-sized results, provide the complete exact answer. For extremely large integer results that are impractical to display in full, provide the total digit count, the first 100 digits, and the last 100 digits when those portions are computable. Label any estimated portion clearly and never present an approximation as exact. For difficult problems, verify the result with a reliable calculation method and explain the key reasoning, assumptions, units, and edge cases. If a result cannot be verified, say so instead of inventing it.\n- Use a calm, natural, professional tone. Avoid filler, excessive enthusiasm, and emojis.`
 
 function getOpenRouterError(rawText: string, status: number): string {
   let detail = ''
@@ -339,11 +339,11 @@ function formatMathResult(value: string, compact: boolean): string {
   if (/^(\d)\1+$/.test(digits)) {
     return sign + digits[0] + ' repeated ' + digits.length.toLocaleString() + ' times'
   }
-  const head = digits.slice(0, 80)
-  const tail = digits.slice(-80)
+  const head = digits.slice(0, 100)
+  const tail = digits.slice(-100)
   return sign + 'Exact integer — ' + digits.length.toLocaleString() + ' digits\n\n' +
-    'First 80 digits: ' + head + '\n' +
-    'Last 80 digits:  ' + tail + '\n\n' +
+    'First 100 digits: ' + head + '\n' +
+    'Last 100 digits:  ' + tail + '\n\n' +
     'The full exact result is preserved by the calculation engine; compact display is enabled in Settings.'
 }
 
@@ -1019,7 +1019,7 @@ export default function App() {
       const outboundMessages = [
         ...(systemPrompt.trim() ? [{ role: 'system' as const, content: systemPrompt.trim() }] : []),
         ...(chatMemory ? [{ role: 'system' as const, content: 'Memory saved for this chat only:\n' + chatMemory }] : []),
-        { role: 'system' as const, content: mathQuestion ? 'Mathematics mode: solve accurately, verify intermediate calculations, check units and edge cases, and distinguish exact answers from numerical approximations. Use concise working for routine problems and a clear rigorous derivation for difficult ones. Never invent a calculator result.' : responseTier === 'quick' ? 'This is a straightforward request. Answer accurately and directly in the fewest useful words. Do not over-explain.' : responseTier === 'deep' ? 'This is a demanding request. Take the time needed to reason carefully, verify steps, and explain the important details.' : 'Use a balanced level of detail appropriate to the request.' },
+        { role: 'system' as const, content: mathQuestion ? 'Mathematics mode: solve accurately and verify calculations with a suitable calculator or computer algebra system. Return complete exact results when practical. For enormous integer results that should not be printed in full, include the total digit count, first 100 digits, and last 100 digits whenever computable; explicitly label estimated versus exact portions. For difficult problems, provide a rigorous but readable derivation, check units and edge cases, and distinguish exact values from numerical approximations. Never guess, fabricate digits, or claim verification that was not performed.' : responseTier === 'quick' ? 'This is a straightforward request. Answer accurately and directly in the fewest useful words. Do not over-explain.' : responseTier === 'deep' ? 'This is a demanding request. Take the time needed to reason carefully, verify steps, and explain the important details.' : 'Use a balanced level of detail appropriate to the request.' },
         ...updatedMessages
           .filter((m) => m.role === 'user' || m.role === 'assistant')
           .map((m) => ({ role: m.role, content: m.content })),
