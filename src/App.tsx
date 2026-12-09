@@ -209,7 +209,8 @@ function getHugeIntegerPowerAnswer(prompt: string): string | null {
   }
 }
 
-function getDirectCalculatorAnswer(prompt: string): string | null {\n  const hugePowerAnswer = getHugeIntegerPowerAnswer(prompt)\n  if (hugePowerAnswer) return hugePowerAnswer
+function getDirectCalculatorAnswer(prompt: string): string | null {
+  const hugePowerAnswer = getHugeIntegerPowerAnswer(prompt)\n  if (hugePowerAnswer) return hugePowerAnswer
   const expression = prompt.trim()
     .replace(/^(?:calculate|compute|evaluate|what is|what's|whats|how much is)\s+/i, '')
     .replace(/\braised\s+to\s+the\s+power\s+of\b|\braised\s+to\b|\bto\s+the\s+power\s+of\b|\bto\s+the\s+power\b/gi, '^')
