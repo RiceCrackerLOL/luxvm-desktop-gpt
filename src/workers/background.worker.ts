@@ -41,7 +41,7 @@ scope.onmessage = (event: MessageEvent<TaskMessage>) => {
         'Digits (estimated): ' + digitLabel,
         'First 100 digits (high-precision estimate): ' + leadingDigits,
         'Last 100 digits (exact): ' + tail.toString().padStart(100, '0')
-      ].join('\\n') })
+      ].join('\n') })
       return
     }
     if (type === 'world-chunk') {
