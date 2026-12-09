@@ -38,7 +38,7 @@ function createSlot(): WorkerSlot {
 export function runBackgroundTask<T>(type: TaskType, payload: unknown): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     queue.push({ id: nextId++, type, payload, resolve, reject })
-    while (slots.length < MAX_WORKERS && slots.length < queue.length) {
+    while (slots.length < MAX_WORKERS && slots.length < queue.length + slots.filter((slot) => slot.task !== null).length) {
       try { slots.push(createSlot()) } catch { break }
     }
     pump()
