@@ -159,7 +159,7 @@ function classifyResponseTier(prompt: string): ResponseTier {
   return 'standard'
 }
 
-function getHugeIntegerPowerAnswer(prompt: string): string | null {
+async function getHugeIntegerPowerAnswer(prompt: string): Promise<string | null> {
   const normalized = prompt.trim()
     .replace(/,/g, '')
     .replace(/\\braised\\s+to\\s+(?:the\\s+)?power\\s+of\\b|\\braised\\s+to\\b|\\bto\\s+the\\s+power(?:\\s+of)?\\b/gi, '^')
@@ -167,51 +167,60 @@ function getHugeIntegerPowerAnswer(prompt: string): string | null {
     .trim()
   const match = normalized.match(/(?:^(?:calculate|compute|evaluate|what is|what's|whats|how much is)\\s+)?([+]?\\d+)\\s*\\^\\s*([+]?\\d+)$/i)
   if (!match) return null
+  const baseText = match[1].replace(/^\\+/, '')
+  const exponentText = match[2].replace(/^\\+/, '')
+  if (baseText.length > 300 || exponentText.length > 40) return null
 
+  // Run modular exponentiation away from the UI thread; never construct the full power.
+  const workerSource = `
+    self.onmessage = ({ data }) => {
+      try {
+        const { baseText, exponentText } = data;
+        const base = BigInt(baseText), exponent = BigInt(exponentText);
+        if (base < 2n || exponent < 0n || exponent > 10n ** 30n) throw new Error('This exponent is outside the supported range.');
+        const modulus = 10n ** 50n;
+        let p = exponent, factor = base % modulus, tail = 1n;
+        while (p > 0n) {
+          if (p & 1n) tail = (tail * factor) % modulus;
+          factor = (factor * factor) % modulus;
+          p >>= 1n;
+        }
+        const prefixLength = Math.min(16, baseText.length);
+        const prefix = Number(baseText.slice(0, prefixLength));
+        const logBase = baseText.length - 1 + Math.log10(prefix / Math.pow(10, prefixLength - 1));
+        const logValue = Number(exponentText) * logBase;
+        if (!Number.isFinite(logValue)) throw new Error('The digit count is too large to estimate safely.');
+        const whole = Math.floor(logValue);
+        const digits = whole + 1;
+        const leading = Math.floor(Math.pow(10, logValue - whole + 14)).toString().padStart(15, '0').slice(0, 15);
+        self.postMessage({ result: [
+          'Compact power result (full integer not generated).',
+          'Digits (estimated): ' + digits.toLocaleString('en-US'),
+          'First 15 digits (estimated): ' + leading,
+          'Last 50 digits (exact): ' + tail.toString().padStart(50, '0')
+        ].join('\\n') });
+      } catch (error) { self.postMessage({ error: String(error?.message || error) }); }
+    };
+  `;
+  if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || !URL.createObjectURL) {
+    return 'This browser does not support background calculation. Please use a current browser.';
+  }
+  const url = URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
   try {
-    const baseText = match[1].replace(/^\\+/, '')
-    const exponentText = match[2].replace(/^\\+/, '')
-    const base = BigInt(baseText)
-    const exponent = BigInt(exponentText)
-    if (base < 0n || exponent < 0n || exponent > 10n ** 30n || base < 2n) return null
-
-    // Modular exponentiation gives exact trailing digits without constructing the enormous integer.
-    const tailDigits = 50n
-    const modulus = 10n ** tailDigits
-    let power = exponent
-    let factor = base % modulus
-    let tail = 1n
-    while (power > 0n) {
-      if (power & 1n) tail = (tail * factor) % modulus
-      factor = (factor * factor) % modulus
-      power >>= 1n
-    }
-
-    // BigNumber logarithms provide a compact leading-digit estimate without materializing the result.
-    const bigBase = preciseMath.bignumber(baseText)
-    const bigExponent = preciseMath.bignumber(exponentText)
-    const logValue: any = preciseMath.multiply(preciseMath.log(bigBase as any, 10 as any) as any, bigExponent as any)
-    const flooredLog: any = preciseMath.floor(logValue as any)
-    const digitCount: any = preciseMath.add(flooredLog as any, 1 as any)
-    const fractionalPart: any = preciseMath.subtract(logValue as any, flooredLog as any)
-    const leadingValue: any = preciseMath.pow(10 as any, preciseMath.add(preciseMath.multiply(fractionalPart as any, 1 as any) as any, 49 as any) as any)
-    const leadingDigits = preciseMath.format(preciseMath.floor(leadingValue as any) as any, { notation: 'fixed', precision: 0 })
-    const leading = leadingDigits.padStart(50, '0').slice(0, 50)
-    const trailing = tail.toString().padStart(50, '0')
-    return [
-      'Exact integer power computed in compact form.',
-      'Digits: ' + preciseMath.format(digitCount, { notation: 'fixed', precision: 0 }),
-      'First 50 digits (logarithmic estimate): ' + leading,
-      'Last 50 digits (exact): ' + trailing,
-      'Note: the complete integer is far too large to materialize or display.',
-    ].join('\\n')
-  } catch {
-    return null
+    return await new Promise<string>((resolve) => {
+      const worker = new Worker(url);
+      const finish = (value: string) => { worker.terminate(); resolve(value); };
+      worker.onmessage = (event) => finish(event.data?.result || ('Math calculation failed: ' + (event.data?.error || 'Unknown error')));
+      worker.onerror = () => finish('Math calculation failed in the background worker. Please retry with a smaller expression.');
+      worker.postMessage({ baseText, exponentText });
+    });
+  } finally {
+    URL.revokeObjectURL(url);
   }
 }
 
-function getDirectCalculatorAnswer(prompt: string): string | null {
-  const hugePowerAnswer = getHugeIntegerPowerAnswer(prompt)
+async function getDirectCalculatorAnswer(prompt: string): Promise<string | null> {
+  const hugePowerAnswer = await getHugeIntegerPowerAnswer(prompt)
   if (hugePowerAnswer) return hugePowerAnswer
   const expression = prompt.trim()
     .replace(/^(?:calculate|compute|evaluate|what is|what's|whats|how much is)\s+/i, '')
@@ -1002,7 +1011,7 @@ export default function App() {
     try {
       const mathQuestion = isMathPrompt(trimmed)
       if (mathQuestion) {
-        const directAnswer = getDirectCalculatorAnswer(trimmed)
+        const directAnswer = await getDirectCalculatorAnswer(trimmed)
         if (directAnswer !== null) {
           setSessions((prev) => prev.map((s) => s.id === currentSession.id ? { ...s, messages: [...s.messages, { id: String(Date.now() + 1), role: 'assistant', content: formatMathResult(directAnswer, compactMathResults), timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }], updatedAt: Date.now() } : s))
           return
