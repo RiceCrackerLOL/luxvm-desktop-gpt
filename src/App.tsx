@@ -217,8 +217,8 @@ async function getHugeIntegerPowerAnswer(prompt: string): Promise<string | null>
   }
 }
 
-function getDirectCalculatorAnswer(prompt: string): string | null {
-  const hugePowerAnswer = getHugeIntegerPowerAnswer(prompt)
+async function getDirectCalculatorAnswer(prompt: string): Promise<string | null> {
+  const hugePowerAnswer = await getHugeIntegerPowerAnswer(prompt)
   if (hugePowerAnswer) return hugePowerAnswer
   const expression = prompt.trim()
     .replace(/^(?:calculate|compute|evaluate|what is|what's|whats|how much is)\s+/i, '')
