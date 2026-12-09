@@ -190,11 +190,12 @@ function getHugeIntegerPowerAnswer(prompt: string): string | null {
     // BigNumber logarithms provide a compact leading-digit estimate without materializing the result.
     const bigBase = preciseMath.bignumber(baseText)
     const bigExponent = preciseMath.bignumber(exponentText)
-    const logValue = preciseMath.multiply(preciseMath.log(bigBase, 10), bigExponent)
-    const digitCount = preciseMath.add(preciseMath.floor(logValue), 1)
-    const fractionalPart = preciseMath.subtract(logValue, preciseMath.floor(logValue))
-    const leadingValue = preciseMath.pow(10, preciseMath.add(preciseMath.multiply(fractionalPart, 1), 49))
-    const leadingDigits = preciseMath.format(preciseMath.floor(leadingValue), { notation: 'fixed', precision: 0 })
+    const logValue: any = preciseMath.multiply(preciseMath.log(bigBase as any, 10 as any) as any, bigExponent as any)
+    const flooredLog: any = preciseMath.floor(logValue as any)
+    const digitCount: any = preciseMath.add(flooredLog as any, 1 as any)
+    const fractionalPart: any = preciseMath.subtract(logValue as any, flooredLog as any)
+    const leadingValue: any = preciseMath.pow(10 as any, preciseMath.add(preciseMath.multiply(fractionalPart as any, 1 as any) as any, 49 as any) as any)
+    const leadingDigits = preciseMath.format(preciseMath.floor(leadingValue as any) as any, { notation: 'fixed', precision: 0 })
     const leading = leadingDigits.padStart(50, '0').slice(0, 50)
     const trailing = tail.toString().padStart(50, '0')
     return [
