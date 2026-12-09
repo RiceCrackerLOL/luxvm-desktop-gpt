@@ -163,13 +163,13 @@ function classifyResponseTier(prompt: string): ResponseTier {
 async function getHugeIntegerPowerAnswer(prompt: string): Promise<string | null> {
   const normalized = prompt.trim()
     .replace(/,/g, '')
-    .replace(/\\braised\\s+to\\s+(?:the\\s+)?power\\s+of\\b|\\braised\\s+to\\b|\\bto\\s+the\\s+power(?:\\s+of)?\\b/gi, '^')
+    .replace(/\braised\s+to\s+(?:the\s+)?power\s+of\b|\braised\s+to\b|\bto\s+the\s+power(?:\s+of)?\b/gi, '^')
     .replace(/[?=]+$/g, '')
     .trim()
-  const match = normalized.match(/(?:^(?:calculate|compute|evaluate|what is|what's|whats|how much is)\\s+)?([+]?\\d+)\\s*\\^\\s*([+]?\\d+)$/i)
+  const match = normalized.match(/(?:^(?:calculate|compute|evaluate|what is|what's|whats|how much is)\s+)?([+]?\d+)\s*\^\s*([+]?\d+)$/i)
   if (!match) return null
-  const baseText = match[1].replace(/^\\+/, '')
-  const exponentText = match[2].replace(/^\\+/, '')
+  const baseText = match[1].replace(/^\+/, '')
+  const exponentText = match[2].replace(/^\+/, '')
   if (baseText.length > 300 || exponentText.length > 40) return null
   try {
     return await runBackgroundTask<string>('power-summary', { baseText, exponentText })
