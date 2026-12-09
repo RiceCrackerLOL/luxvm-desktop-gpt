@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { getTacticalFireRange, getTacticalMovement, selectTacticalTarget } from './confederateAI'
+import { runBackgroundTask } from './utils/backgroundPool'
 
 declare global { interface Window { THREE?: any } }
 
@@ -197,7 +198,7 @@ export default function GameStudio({ apiKey }: { apiKey: string }) {
       {for(let i=0;i<18;i++)spawnEnemy()}
       const raycaster=new THREE.Raycaster()
       const keys:Record<string,boolean>={}
-      let yaw=0,pitch=0,locked=false,healthNow=100,ammoNow=30,killsNow=0,level=1,lastShot=0,active=false,frame=0,reloading=false,reloadUntil=0,slideUntil=0,muzzleUntil=0,activeAbility=''
+      let yaw=0,pitch=0,locked=false,healthNow=100,ammoNow=30,killsNow=0,level=1,lastShot=0,active=false,frame=0,reloading=false,reloadUntil=0,slideUntil=0,muzzleUntil=0,activeAbility='',worldChunkPending=false
       const bullets:any[]=[]
       const abilityNames=['Combat slide','Quick reload','Adrenaline','Armor plating','Explosive rounds','Overdrive']
       let unlocked=0
@@ -241,18 +242,21 @@ export default function GameStudio({ apiKey }: { apiKey: string }) {
         })
         enemies.forEach(e=>{if(!e.alive&&performance.now()>e.respawnAt){e.alive=true;e.hp=e.maxHp;e.mesh.position.set(camera.position.x+(Math.random()-.5)*70,0,camera.position.z-24-Math.random()*35);enemyGroup.add(e.mesh)}})
         if(enemies.length<24&&performance.now()>nextWorldGen-1200){for(let i=0;i<Math.min(3,24-enemies.length);i++)spawnEnemy()}
-        if(performance.now()>nextWorldGen){
+        if(performance.now()>nextWorldGen&&!worldChunkPending){
           nextWorldGen=performance.now()+8500
-          const chunk=new THREE.Group(),palette=[0x63c6a5,0xffb86b,0x9d8cff,0x5d8fff,0xff719d],tone=palette[Math.floor(Math.random()*palette.length)]
-          const cx=(Math.random()-.5)*90,cz=(Math.random()-.5)*90
-          for(let i=0;i<5+Math.floor(Math.random()*5);i++){
-            const x=cx+(Math.random()-.5)*18,z=cz+(Math.random()-.5)*18,h=1+Math.random()*5
-            const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.12,.22,h*.45,6),new THREE.MeshToonMaterial({color:0x594a52}));trunk.position.set(x,h*.225,z);chunk.add(trunk)
-            const crown=new THREE.Mesh(new THREE.IcosahedronGeometry(.8+Math.random()*1.4,1),new THREE.MeshToonMaterial({color:Math.random()<.7?0x347e68:tone}));crown.position.set(x,h*.7,z);crown.scale.y=1.2;chunk.add(crown)
-          }
-          for(let i=0;i<2;i++){const ruin=new THREE.Mesh(new THREE.BoxGeometry(2+Math.random()*3,1+Math.random()*2,1.5),new THREE.MeshToonMaterial({color:tone}));ruin.position.set(cx+(Math.random()-.5)*14,.7,cz+(Math.random()-.5)*14);ruin.rotation.y=Math.random()*Math.PI;chunk.add(ruin)}
-          worldGenGroup.add(chunk);worldChunks.push({group:chunk,born:performance.now()})
-          while(worldChunks.length>7){const old=worldChunks.shift();worldGenGroup.remove(old.group)}
+          worldChunkPending=true
+          runBackgroundTask<any>('world-chunk',{}).then((layout)=>{
+            worldChunkPending=false
+            if(dead)return
+            const chunk=new THREE.Group(),palette=[0x63c6a5,0xffb86b,0x9d8cff,0x5d8fff,0xff719d],tone=palette[layout.tone]||palette[0]
+            for(const tree of layout.trees){
+              const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.12,.22,tree.h*.45,6),new THREE.MeshToonMaterial({color:0x594a52}));trunk.position.set(tree.x,tree.h*.225,tree.z);chunk.add(trunk)
+              const crown=new THREE.Mesh(new THREE.IcosahedronGeometry(tree.crown,1),new THREE.MeshToonMaterial({color:tree.leaf?0x347e68:tone}));crown.position.set(tree.x,tree.h*.7,tree.z);crown.scale.y=1.2;chunk.add(crown)
+            }
+            for(const ruinData of layout.ruins){const ruin=new THREE.Mesh(new THREE.BoxGeometry(ruinData.w,ruinData.h,1.5),new THREE.MeshToonMaterial({color:tone}));ruin.position.set(ruinData.x,.7,ruinData.z);ruin.rotation.y=ruinData.rotation;chunk.add(ruin)}
+            worldGenGroup.add(chunk);worldChunks.push({group:chunk,born:performance.now()})
+            while(worldChunks.length>7){const old=worldChunks.shift();worldGenGroup.remove(old.group)}
+          }).catch(()=>{worldChunkPending=false})
         }
 
         weaponModel.position.z+=(0-weaponModel.position.z)*Math.min(1,dt*18);weaponModel.rotation.x*=Math.max(0,1-dt*12);weaponModel.position.y=reloading?-.39+Math.sin(performance.now()*.012)*.018:-.28+Math.sin(frame*8)*.006;if(reloading)weaponModel.rotation.x=.2+Math.sin(performance.now()*.012)*.035
