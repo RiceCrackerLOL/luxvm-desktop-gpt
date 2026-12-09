@@ -31,6 +31,10 @@ function createSlot(): WorkerSlot {
     worker.terminate()
     const index = slots.indexOf(slot)
     if (index >= 0) slots.splice(index, 1)
+    if (queue.length && slots.length === 0) {
+      try { slots.push(createSlot()) }
+      catch { while (queue.length) queue.shift()!.reject(new Error('Background workers are unavailable in this browser.')) }
+    }
     pump()
   }
   return slot
@@ -39,7 +43,7 @@ export function runBackgroundTask<T>(type: TaskType, payload: unknown): Promise<
   return new Promise<T>((resolve, reject) => {
     queue.push({ id: nextId++, type, payload, resolve, reject })
     while (slots.length < MAX_WORKERS && slots.length < queue.length + slots.filter((slot) => slot.task !== null).length) {
-      try { slots.push(createSlot()) } catch { break }
+      try { slots.push(createSlot()) } catch (error: any) { if (slots.length === 0) { while (queue.length) queue.shift()!.reject(new Error(error?.message || 'Background workers are unavailable.')) }; break }
     }
     pump()
   })
