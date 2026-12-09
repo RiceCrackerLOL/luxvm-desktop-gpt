@@ -1,6 +1,7 @@
 
 import React, { useState, useEffect, useRef } from 'react'
 import GameStudio from './GameStudio'
+import { runBackgroundTask } from './utils/backgroundPool'
 import { all, create, evaluate as mathEvaluate, derivative as mathDerivative, simplify as mathSimplify } from 'mathjs'
 
 declare global {
@@ -170,52 +171,10 @@ async function getHugeIntegerPowerAnswer(prompt: string): Promise<string | null>
   const baseText = match[1].replace(/^\\+/, '')
   const exponentText = match[2].replace(/^\\+/, '')
   if (baseText.length > 300 || exponentText.length > 40) return null
-
-  // Run modular exponentiation away from the UI thread; never construct the full power.
-  const workerSource = `
-    self.onmessage = ({ data }) => {
-      try {
-        const { baseText, exponentText } = data;
-        const base = BigInt(baseText), exponent = BigInt(exponentText);
-        if (base < 2n || exponent < 0n || exponent > 10n ** 30n) throw new Error('This exponent is outside the supported range.');
-        const modulus = 10n ** 50n;
-        let p = exponent, factor = base % modulus, tail = 1n;
-        while (p > 0n) {
-          if (p & 1n) tail = (tail * factor) % modulus;
-          factor = (factor * factor) % modulus;
-          p >>= 1n;
-        }
-        const prefixLength = Math.min(16, baseText.length);
-        const prefix = Number(baseText.slice(0, prefixLength));
-        const logBase = baseText.length - 1 + Math.log10(prefix / Math.pow(10, prefixLength - 1));
-        const logValue = Number(exponentText) * logBase;
-        if (!Number.isFinite(logValue)) throw new Error('The digit count is too large to estimate safely.');
-        const whole = Math.floor(logValue);
-        const digits = whole + 1;
-        const leading = Math.floor(Math.pow(10, logValue - whole + 14)).toString().padStart(15, '0').slice(0, 15);
-        self.postMessage({ result: [
-          'Compact power result (full integer not generated).',
-          'Digits (estimated): ' + digits.toLocaleString('en-US'),
-          'First 15 digits (estimated): ' + leading,
-          'Last 50 digits (exact): ' + tail.toString().padStart(50, '0')
-        ].join('\\n') });
-      } catch (error) { self.postMessage({ error: String(error?.message || error) }); }
-    };
-  `;
-  if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || !URL.createObjectURL) {
-    return 'This browser does not support background calculation. Please use a current browser.';
-  }
-  const url = URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
   try {
-    return await new Promise<string>((resolve) => {
-      const worker = new Worker(url);
-      const finish = (value: string) => { worker.terminate(); resolve(value); };
-      worker.onmessage = (event) => finish(event.data?.result || ('Math calculation failed: ' + (event.data?.error || 'Unknown error')));
-      worker.onerror = () => finish('Math calculation failed in the background worker. Please retry with a smaller expression.');
-      worker.postMessage({ baseText, exponentText });
-    });
-  } finally {
-    URL.revokeObjectURL(url);
+    return await runBackgroundTask<string>('power-summary', { baseText, exponentText })
+  } catch (error: any) {
+    return 'Background math calculation failed: ' + (error?.message || 'Please retry with a smaller expression.')
   }
 }
 
