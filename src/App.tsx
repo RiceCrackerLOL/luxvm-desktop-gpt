@@ -53,7 +53,7 @@ const ACTIVE_SESSION_KEY = 'luxvm_or_active_v2'
 const SETTINGS_KEY = 'luxvm_or_settings_v2'
 
 const OPENROUTER_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions'
-const OPENROUTER_IMAGE_URL = 'https://openrouter.ai/api/v1/images'
+const HF_FLUX_MODEL = 'shauray/FLUX-UNCENSORED-merged'
 
 const DEFAULT_MODELS: ModelConfig = {
   chat: 'nvidia/nemotron-3.5-lightning:free',
@@ -761,7 +761,9 @@ export default function App() {
     systemPrompt: DEFAULT_SYSTEM_PROMPT,
     models: DEFAULT_MODELS,
     theme: 'dark' as 'light' | 'dark',
-    imageProvider: 'openrouter' as 'openrouter' | 'cloudflare',
+    imageProvider: 'huggingface' as 'huggingface' | 'cloudflare',
+    huggingFaceSpaceUrl: '',
+    huggingFaceToken: '',
     compactMathResults: true,
     cloudflareWorkerUrl: '',
     cloudflareAccessKey: '',
@@ -777,7 +779,9 @@ export default function App() {
   })
   const [theme, setTheme] = useState<'light' | 'dark'>(initialSettings.theme === 'dark' ? 'dark' : 'light')
   const [compactMathResults, setCompactMathResults] = useState<boolean>(initialSettings.compactMathResults !== false)
-  const [imageProvider, setImageProvider] = useState<'openrouter' | 'cloudflare'>(initialSettings.imageProvider === 'cloudflare' ? 'cloudflare' : 'openrouter')
+  const [imageProvider, setImageProvider] = useState<'huggingface' | 'cloudflare'>(initialSettings.imageProvider === 'cloudflare' ? 'cloudflare' : 'huggingface')
+  const [huggingFaceSpaceUrl, setHuggingFaceSpaceUrl] = useState<string>(initialSettings.huggingFaceSpaceUrl || '')
+  const [huggingFaceToken, setHuggingFaceToken] = useState<string>(initialSettings.huggingFaceToken || '')
   const [cloudflareWorkerUrl, setCloudflareWorkerUrl] = useState<string>(initialSettings.cloudflareWorkerUrl || '')
   const [cloudflareAccessKey, setCloudflareAccessKey] = useState<string>(initialSettings.cloudflareAccessKey || '')
 
@@ -790,10 +794,12 @@ export default function App() {
       theme,
       compactMathResults,
       imageProvider,
+      huggingFaceSpaceUrl: huggingFaceSpaceUrl.trim(),
+      huggingFaceToken: huggingFaceToken.trim(),
       cloudflareWorkerUrl: cloudflareWorkerUrl.trim(),
       cloudflareAccessKey: cloudflareAccessKey.trim(),
     })
-  }, [apiKey, systemPrompt, models, githubRepo, theme, compactMathResults, imageProvider, cloudflareWorkerUrl, cloudflareAccessKey])
+  }, [apiKey, systemPrompt, models, githubRepo, theme, compactMathResults, imageProvider, huggingFaceSpaceUrl, huggingFaceToken, cloudflareWorkerUrl, cloudflareAccessKey])
 
   const openRouterHeaders = (key = apiKey) => ({
     'Content-Type': 'application/json',
@@ -1589,7 +1595,38 @@ export default function App() {
         ? `${imagePrompt.trim()} Preserve the original subject, identity, and important visual elements from the reference image unless the requested changes explicitly require changing them.`
         : imagePrompt.trim()
       let imgUrl = ''
-      if (imageProvider === 'cloudflare') {
+      if (imageProvider === 'huggingface') {
+        if (!huggingFaceSpaceUrl.trim()) throw new Error('Add your Hugging Face Space URL in Settings first.')
+        if (!huggingFaceToken.trim()) throw new Error('Add your Hugging Face access token in Settings first.')
+        if (referenceImage) throw new Error('This FLUX ZeroGPU model currently supports text-to-image only. Remove the reference image to continue.')
+        const spaceBase = huggingFaceSpaceUrl.trim().replace(/\/$/, '')
+        const authHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${huggingFaceToken.trim()}` }
+        const queued = await fetch(`${spaceBase}/gradio_api/call/generate`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({ data: [prompt, aspectRatio] }),
+        })
+        const queuedText = await queued.text()
+        if (!queued.ok) throw new Error(`Hugging Face request failed (${queued.status}): ${queuedText.slice(0, 500)}`)
+        const queuedData = JSON.parse(queuedText)
+        if (!queuedData.event_id) throw new Error('Hugging Face did not return a generation queue ID.')
+        const completed = await fetch(`${spaceBase}/gradio_api/call/generate/${encodeURIComponent(queuedData.event_id)}`, {
+          headers: { Authorization: `Bearer ${huggingFaceToken.trim()}` },
+        })
+        const eventText = await completed.text()
+        if (!completed.ok) throw new Error(`Hugging Face result request failed (${completed.status}): ${eventText.slice(0, 500)}`)
+        const dataLines = eventText.split('\n').filter((line) => line.startsWith('data:'))
+        const completeLine = dataLines[dataLines.length - 1]
+        if (!completeLine) throw new Error('Hugging Face returned no image result.')
+        const resultData = JSON.parse(completeLine.slice(5).trim())
+        if (resultData?.error) throw new Error(String(resultData.error))
+        const file = Array.isArray(resultData) ? resultData[0] : resultData
+        const fileUrl = typeof file === 'string' ? file : file?.url
+        if (!fileUrl) throw new Error('Hugging Face completed but returned no image URL.')
+        imgUrl = fileUrl.startsWith('http') || fileUrl.startsWith('data:')
+          ? fileUrl
+          : `${spaceBase}${fileUrl.startsWith('/') ? '' : '/'}${fileUrl}`
+      } else if (imageProvider === 'cloudflare') {
         if (!cloudflareWorkerUrl.trim()) throw new Error('Add your Cloudflare Worker URL in Settings before using FLUX.2.')
         if (!cloudflareAccessKey.trim()) throw new Error('Add your Cloudflare Worker access key in Settings before using FLUX.2.')
         const [ratioWidth, ratioHeight] = aspectRatio.split(':').map(Number)
@@ -1623,18 +1660,6 @@ export default function App() {
         const result = JSON.parse(raw)
         if (!result.image) throw new Error('Cloudflare returned no image data.')
         imgUrl = result.image.startsWith('data:') ? result.image : `data:image/png;base64,${result.image}`
-      } else {
-        if (!apiKey.trim()) throw new Error('Please enter your OpenRouter API key in Settings.')
-        const requestBody: Record<string, any> = { model: models.image, prompt, aspect_ratio: aspectRatio }
-        if (referenceImage) requestBody.input_references = [{ type: 'image_url', image_url: { url: referenceImage.url } }]
-        const res = await fetch(OPENROUTER_IMAGE_URL, { method: 'POST', headers: openRouterHeaders(), body: JSON.stringify(requestBody) })
-        const rawText = await res.text()
-        if (!res.ok) throw new Error(getOpenRouterError(rawText, res.status))
-        const data = JSON.parse(rawText)
-        const item = data?.data?.[0]
-        if (item?.b64_json) imgUrl = `data:image/png;base64,${item.b64_json}`
-        else if (item?.url) imgUrl = item.url
-        else throw new Error('No image data returned by model.')
       }
 
       setGeneratedImages((prev) => [
@@ -2434,14 +2459,6 @@ export default function App() {
                   onChange={(e) => setModels({ ...models, codex: e.target.value })}
                 />
               </div>
-              <div>
-                <label style={styles.label}>Image Studio Model</label>
-                <input
-                  style={styles.input}
-                  value={models.image}
-                  onChange={(e) => setModels({ ...models, image: e.target.value })}
-                />
-              </div>
             </div>
 
             <div style={{ ...styles.fieldRow, marginTop: '12px' }}>
@@ -2454,10 +2471,15 @@ export default function App() {
 
             <div style={{ ...styles.fieldRow, marginTop: '10px' }}>
               <label style={styles.label}>Image generation provider</label>
-              <select style={styles.input} value={imageProvider} onChange={(e) => setImageProvider(e.target.value as 'openrouter' | 'cloudflare')}>
-                <option value="openrouter">OpenRouter</option>
+              <select style={styles.input} value={imageProvider} onChange={(e) => setImageProvider(e.target.value as 'huggingface' | 'cloudflare')}>
+                <option value="huggingface">Hugging Face — FLUX UNCENSORED</option>
                 <option value="cloudflare">Cloudflare FLUX.2 Klein 4B</option>
               </select>
+              <label style={{ ...styles.label, marginTop: '10px' }}>Hugging Face Space URL</label>
+              <input style={styles.input} value={huggingFaceSpaceUrl} onChange={(e) => setHuggingFaceSpaceUrl(e.target.value)} placeholder="https://your-name-rzer-flux.hf.space" />
+              <label style={{ ...styles.label, marginTop: '10px' }}>Hugging Face access token</label>
+              <input style={styles.input} type="password" value={huggingFaceToken} onChange={(e) => setHuggingFaceToken(e.target.value)} placeholder="hf_..." autoComplete="off" />
+              <span style={{ fontSize: '11px', color: '#777168' }}>Your token is stored in this browser's local settings and sent to your Hugging Face Space for quota authentication. Never paste it into GitHub.</span>
               <label style={{ ...styles.label, marginTop: '10px' }}>Cloudflare Worker URL</label>
               <input style={styles.input} value={cloudflareWorkerUrl} onChange={(e) => setCloudflareWorkerUrl(e.target.value)} placeholder="https://luxvm-flux.your-subdomain.workers.dev" />
               <label style={{ ...styles.label, marginTop: '10px' }}>Cloudflare Worker access key</label>
@@ -2798,7 +2820,7 @@ export default function App() {
 
         {activeTab === 'image' && (
           <div style={styles.imageContainer}>
-            <div style={{ padding: '10px 20px 0', fontSize: '12px', color: '#777168' }}>Image provider: <strong>{imageProvider === 'cloudflare' ? 'Cloudflare FLUX.2 Klein 4B' : 'OpenRouter'}</strong></div>
+            <div style={{ padding: '10px 20px 0', fontSize: '12px', color: '#777168' }}>Image provider: <strong>{imageProvider === 'cloudflare' ? 'Cloudflare FLUX.2 Klein 4B' : HF_FLUX_MODEL + ' (Hugging Face ZeroGPU)'}</strong></div>
             <form data-luxvm-surface onSubmit={generateImage} style={{ ...styles.imageControls, flexDirection: 'column', alignItems: 'stretch' }}>
               <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <label style={{ ...styles.secondaryBtn, display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
