@@ -832,6 +832,7 @@ export default function App() {
   })
 
   const [chatInput, setChatInput] = useState('')
+  const chatInputRef = useRef<HTMLInputElement | null>(null)
   const [isChatLoading, setIsChatLoading] = useState(false)
   const [shareStatus, setShareStatus] = useState('')
   const chatFileInputRef = useRef<HTMLInputElement | null>(null)
@@ -839,6 +840,25 @@ export default function App() {
   const [isTestingApi, setIsTestingApi] = useState(false)
   const chatBottomRef = useRef<HTMLDivElement | null>(null)
   const currentSession = sessions.find((s) => s.id === activeSessionId) || sessions[0]
+
+  
+  // Let users begin typing in the chat without first clicking the composer.
+  useEffect(() => {
+    const focusChatFromKeyboard = (event: KeyboardEvent) => {
+      if (activeTab !== 'chat' || showSettings || isChatLoading) return
+      if (event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1) return
+      const target = event.target as HTMLElement | null
+      if (!target || target !== document.body && target === document.documentElement) return
+      if (target.closest('input, textarea, select, button, a, [contenteditable="true"], [role="textbox"]')) return
+      const composer = chatInputRef.current
+      if (!composer || composer.disabled) return
+      event.preventDefault()
+      composer.focus()
+      setChatInput((value) => value + event.key)
+    }
+    window.addEventListener('keydown', focusChatFromKeyboard)
+    return () => window.removeEventListener('keydown', focusChatFromKeyboard)
+  }, [activeTab, showSettings, isChatLoading])
 
   useEffect(() => {
     safeSetStorage(SESSIONS_KEY, sessions)
@@ -2521,7 +2541,7 @@ export default function App() {
             <form data-luxvm-chat-composer onSubmit={sendChatMessage} style={styles.footer}>
               <input ref={chatFileInputRef} type="file" accept=".txt,.md,.json,.csv,.ts,.tsx,.js,.jsx,.py,.html,.css,.xml,.yaml,.yml,.log" onChange={handleChatFileUpload} style={{ display: 'none' }} />
               <button type="button" data-composer-tool title="Attach a text or code file (120 KB max)" aria-label="Attach a text or code file" onClick={() => chatFileInputRef.current?.click()}>＋</button>
-              <input style={styles.chatInput} value={chatInput} onChange={(e) => setChatInput(e.target.value)} placeholder="Ask RZER" disabled={isChatLoading} />
+              <input ref={chatInputRef} style={styles.chatInput} value={chatInput} onChange={(e) => setChatInput(e.target.value)} placeholder="Ask RZER" aria-label="Message RZER" disabled={isChatLoading} />
               <button type="button" data-composer-tool data-microphone aria-label={isListening ? 'Stop microphone' : 'Use microphone'} title={isListening ? 'Stop listening' : 'Dictate a message'} onClick={toggleMicrophone} style={{ background: isListening ? '#C66A4A' : undefined, color: isListening ? '#fff' : undefined }}>◉</button>
               <button type="submit" style={styles.sendBtn} disabled={isChatLoading || !chatInput.trim()}>↑</button>
             </form>
